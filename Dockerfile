@@ -1,50 +1,40 @@
-FROM nvidia/cuda:12.1.0-base-ubuntu22.04 
+# Qwen4-compatible vLLM nightly image, with the RunPod Serverless wrapper.
+# The dedicated qwen4 image includes the vLLM/Transformers stack needed by
+# Qwen4's qwen4_moe architecture. Do not replace this with v0.35.0.
+FROM vllm/vllm-openai:qwen4
 
-RUN apt-get update -y \
-    && apt-get install -y python3-pip
-
-RUN ldconfig /usr/local/cuda-12.1/compat/
-
-# Install Python dependencies
 COPY builder/requirements.txt /requirements.txt
-RUN --mount=type=cache,target=/root/.cache/pip \
-    python3 -m pip install --upgrade pip && \
-    python3 -m pip install --upgrade -r /requirements.txt
+RUN python3 -m pip install --no-cache-dir -r /requirements.txt
 
-# Install vLLM (switching back to pip installs since issues that required building fork are fixed and space optimization is not as important since caching) and FlashInfer 
-RUN python3 -m pip install vllm==0.11.0 && \
-    python3 -m pip install flashinfer -i https://flashinfer.ai/whl/cu121/torch2.3
+# Persistent Hugging Face and vLLM caches when /runpod-volume is backed by a
+# RunPod Network Volume. Without one, these remain on the container filesystem.
+ENV BASE_PATH=/runpod-volume \
+    HF_HOME=/runpod-volume/huggingface-cache/hub \
+    HUGGINGFACE_HUB_CACHE=/runpod-volume/huggingface-cache/hub \
+    HF_DATASETS_CACHE=/runpod-volume/huggingface-cache/datasets \
+    VLLM_CACHE_ROOT=/runpod-volume/vllm-cache \
+    HF_HUB_ENABLE_HF_TRANSFER=0 \
+    TOKENIZERS_PARALLELISM=false
 
-# Setup for Option 2: Building the Image with the Model included
-ARG MODEL_NAME=""
-ARG TOKENIZER_NAME=""
-ARG BASE_PATH="/runpod-volume"
-ARG QUANTIZATION=""
-ARG MODEL_REVISION=""
-ARG TOKENIZER_REVISION=""
-
-ENV MODEL_NAME=$MODEL_NAME \
-    MODEL_REVISION=$MODEL_REVISION \
-    TOKENIZER_NAME=$TOKENIZER_NAME \
-    TOKENIZER_REVISION=$TOKENIZER_REVISION \
-    BASE_PATH=$BASE_PATH \
-    QUANTIZATION=$QUANTIZATION \
-    HF_DATASETS_CACHE="${BASE_PATH}/huggingface-cache/datasets" \
-    HUGGINGFACE_HUB_CACHE="${BASE_PATH}/huggingface-cache/hub" \
-    HF_HOME="${BASE_PATH}/huggingface-cache/hub" \
-    HF_HUB_ENABLE_HF_TRANSFER=0 
-
-ENV PYTHONPATH="/:/vllm-workspace"
-
+# Model-specific defaults for one 96 GB RTX PRO 6000 Blackwell worker.
+ENV MODEL_NAME=nokeepai/Qwen4-35B-A3B-Unbound \
+    MODEL_REVISION=v1.4 \
+    DTYPE=bfloat16 \
+    MAX_MODEL_LEN=auto \
+    GPU_MEMORY_UTILIZATION=0.95 \
+    MAX_NUM_SEQS=4 \
+    MAX_NUM_BATCHED_TOKENS=8192 \
+    MAX_CONCURRENCY=4 \
+    TENSOR_PARALLEL_SIZE=1 \
+    ENABLE_PREFIX_CACHING=true \
+    ENABLE_AUTO_TOOL_CHOICE=true \
+    TOOL_CALL_PARSER=qwen3_coder \
+    REASONING_PARSER=qwen4 \
+    TRUST_REMOTE_CODE=true \
+    VLLM_EXTRA_ARGS="--language-model-only --disable-flashinfer-autotune" \
+    VLLM_ENGINE_READY_TIMEOUT_S=1800 \
+    VLLM_STARTUP_TIMEOUT=3600 \
+    REQUEST_TIMEOUT=3600
 
 COPY src /src
-RUN --mount=type=secret,id=HF_TOKEN,required=false \
-    if [ -f /run/secrets/HF_TOKEN ]; then \
-    export HF_TOKEN=$(cat /run/secrets/HF_TOKEN); \
-    fi && \
-    if [ -n "$MODEL_NAME" ]; then \
-    python3 /src/download_model.py; \
-    fi
-
-# Start the handler
-CMD ["python3", "/src/handler.py"]
+ENTRYPOINT ["python3", "/src/main.py"]
