@@ -18,7 +18,7 @@ starts `vllm serve` as a subprocess and proxies RunPod jobs to its OpenAI API.
 - Context: `--max-model-len auto`, allowing vLLM to size the context to the
   available KV cache rather than promising an unsupported fixed 1M context
 - Text-only: skips the vision encoder for SillyTavern text roleplay
-- Tool/reasoning parsers: `qwen3_coder` and `qwen4`, matching the Unbound
+- Tool/reasoning parsers: `qwen4` for both tool calling and reasoning, matching the Unbound
   v1.4 serving example
 
 The BF16 checkpoint has approximately 72.7 GB of GPU-resident model weights
@@ -39,6 +39,19 @@ docker buildx build --platform linux/amd64 \
 
 For Docker Hub, `YOUR_REGISTRY` can be your Docker Hub username. Keep the
 repository public or configure registry credentials in RunPod.
+
+A GitHub Actions workflow is included at `.github/workflows/build-qwen4.yml`.
+It builds this Dockerfile for `linux/amd64` and publishes two tags to GitHub
+Container Registry (GHCR):
+
+- `ghcr.io/blep575/worker-vllm-qwen:qwen4-unbound`
+- `ghcr.io/blep575/worker-vllm-qwen:sha-<commit>`
+
+Run it from the repository's **Actions → Build and publish Qwen4 RunPod
+worker → Run workflow** page. The workflow also runs on subsequent pushes to
+this branch that change the Dockerfile, builder requirements, or source code.
+After the first publish, make the GHCR package public (or configure registry
+credentials in RunPod) before using it as the endpoint image.
 
 ## Configure the RunPod Serverless endpoint
 
