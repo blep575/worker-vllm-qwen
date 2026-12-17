@@ -14,7 +14,8 @@ ENV BASE_PATH=/runpod-volume \
     HF_DATASETS_CACHE=/runpod-volume/huggingface-cache/datasets \
     VLLM_CACHE_ROOT=/runpod-volume/vllm-cache \
     HF_HUB_ENABLE_HF_TRANSFER=0 \
-    TOKENIZERS_PARALLELISM=false
+    TOKENIZERS_PARALLELISM=false \
+    VLLM_USE_RUST_FRONTEND=1
 
 # Model-specific defaults for one 96 GB RTX PRO 6000 Blackwell worker.
 ENV MODEL_NAME=nokeepai/Qwen4-35B-A3B-Unbound \
@@ -28,7 +29,7 @@ ENV MODEL_NAME=nokeepai/Qwen4-35B-A3B-Unbound \
     TENSOR_PARALLEL_SIZE=1 \
     ENABLE_PREFIX_CACHING=true \
     ENABLE_AUTO_TOOL_CHOICE=true \
-    TOOL_CALL_PARSER=qwen3_coder \
+    TOOL_CALL_PARSER=qwen4 \
     REASONING_PARSER=qwen4 \
     TRUST_REMOTE_CODE=true \
     VLLM_EXTRA_ARGS="--language-model-only --disable-flashinfer-autotune" \
