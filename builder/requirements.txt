@@ -1,14 +1,6 @@
-ray
-pandas
-pyarrow
-runpod>=1.8,<2.0
-huggingface-hub
-packaging
-typing-extensions>=4.8.0
-pydantic
-pydantic-settings
-hf-transfer
-transformers>=4.57.0
-bitsandbytes>=0.45.0
-kernels
-torch==2.6.0
+# vLLM and PyTorch are supplied by vllm/vllm-openai:qwen4.
+# These are only the RunPod serverless wrapper's additional dependencies.
+runpod~=2.4.0
+aiohttp>=3.9
+huggingface-hub>=0.24
+certifi>=2026.10.19
