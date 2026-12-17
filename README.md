@@ -44,11 +44,12 @@ repository public or configure registry credentials in RunPod.
 
 1. Set the container image to the image you just pushed.
 2. Select one **RTX PRO 6000 Blackwell 96 GB** GPU per worker.
-3. Attach a Network Volume mounted at `/runpod-volume` if you want model and
-   compile caches to survive worker replacement. The first start downloads
-   the model; later starts can reuse the cache.
-4. Give the container disk enough room for the image and temporary files.
-   The model cache is intended to live on the Network Volume.
+3. Attach a Network Volume of **at least 150 GB, preferably 200 GB**, mounted
+   at `/runpod-volume`. The BF16 model download is about 113.65 GB; the extra
+   space leaves room for cache metadata and future revisions. The first start
+   downloads the model; later starts can reuse the cache.
+4. Give the container disk enough room for the vLLM image and temporary files.
+   Keep model weights and compile caches on the Network Volume.
 5. Set worker concurrency to 4 or lower initially. Scale the maximum worker
    count separately according to your budget and expected simultaneous users.
 
