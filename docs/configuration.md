@@ -1,154 +1,170 @@
 # Configuration Reference
 
-Complete guide to all environment variables and configuration options for worker-vllm.
+How to configure the Runpod serverless vLLM worker. The worker is a thin wrapper around
+the official `vllm/vllm-openai` server image: at startup it builds a `vllm serve` command
+from your environment variables, waits for the server to report healthy, and then proxies
+Runpod jobs to it over localhost HTTP. All vLLM behavior is configured through env vars.
 
-## LLM Settings
+## How env vars become engine args
 
-| Variable                       | Default             | Type/Choices                                                | Description                                                                     |
-| ------------------------------ | ------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `MODEL_NAME`                   | 'facebook/opt-125m' | `str`                                                       | Name or path of the Hugging Face model to use.                                  |
-| `MODEL_REVISION`               | 'main'              | `str`                                                       | Model revision to load (default: main).                                         |
-| `TOKENIZER`                    | None                | `str`                                                       | Name or path of the Hugging Face tokenizer to use.                              |
-| `SKIP_TOKENIZER_INIT`          | False               | `bool`                                                      | Skip initialization of tokenizer and detokenizer.                               |
-| `TOKENIZER_MODE`               | 'auto'              | ['auto', 'slow']                                            | The tokenizer mode.                                                             |
-| `TRUST_REMOTE_CODE`            | `False`             | `bool`                                                      | Trust remote code from Hugging Face.                                            |
-| `DOWNLOAD_DIR`                 | None                | `str`                                                       | Directory to download and load the weights.                                     |
-| `LOAD_FORMAT`                  | 'auto'              | `str`                                                       | The format of the model weights to load.                                        |
-| `HF_TOKEN`                     | -                   | `str`                                                       | Hugging Face token for private and gated models.                                |
-| `DTYPE`                        | 'auto'              | ['auto', 'half', 'float16', 'bfloat16', 'float', 'float32'] | Data type for model weights and activations.                                    |
-| `KV_CACHE_DTYPE`               | 'auto'              | ['auto', 'fp8']                                             | Data type for KV cache storage.                                                 |
-| `QUANTIZATION_PARAM_PATH`      | None                | `str`                                                       | Path to the JSON file containing the KV cache scaling factors.                  |
-| `MAX_MODEL_LEN`                | None                | `int`                                                       | Model context length.                                                           |
-| `GUIDED_DECODING_BACKEND`      | 'outlines'          | ['outlines', 'lm-format-enforcer']                          | Which engine will be used for guided decoding by default.                       |
-| `DISTRIBUTED_EXECUTOR_BACKEND` | None                | ['ray', 'mp']                                               | Backend to use for distributed serving.                                         |
-| `WORKER_USE_RAY`               | False               | `bool`                                                      | Deprecated, use --distributed-executor-backend=ray.                             |
-| `PIPELINE_PARALLEL_SIZE`       | 1                   | `int`                                                       | Number of pipeline stages.                                                      |
-| `TENSOR_PARALLEL_SIZE`         | 1                   | `int`                                                       | Number of tensor parallel replicas.                                             |
-| `MAX_PARALLEL_LOADING_WORKERS` | None                | `int`                                                       | Load model sequentially in multiple batches.                                    |
-| `RAY_WORKERS_USE_NSIGHT`       | False               | `bool`                                                      | If specified, use nsight to profile Ray workers.                                |
-| `ENABLE_PREFIX_CACHING`        | False               | `bool`                                                      | Enables automatic prefix caching.                                               |
-| `DISABLE_SLIDING_WINDOW`       | False               | `bool`                                                      | Disables sliding window, capping to sliding window size.                        |
-| `USE_V2_BLOCK_MANAGER`         | False               | `bool`                                                      | Use BlockSpaceMangerV2.                                                         |
-| `NUM_LOOKAHEAD_SLOTS`          | 0                   | `int`                                                       | Experimental scheduling config necessary for speculative decoding.              |
-| `SEED`                         | 0                   | `int`                                                       | Random seed for operations.                                                     |
-| `NUM_GPU_BLOCKS_OVERRIDE`      | None                | `int`                                                       | If specified, ignore GPU profiling result and use this number of GPU blocks.    |
-| `MAX_NUM_BATCHED_TOKENS`       | None                | `int`                                                       | Maximum number of batched tokens per iteration.                                 |
-| `MAX_NUM_SEQS`                 | 256                 | `int`                                                       | Maximum number of sequences per iteration.                                      |
-| `MAX_LOGPROBS`                 | 20                  | `int`                                                       | Max number of log probs to return when logprobs is specified in SamplingParams. |
-| `DISABLE_LOG_STATS`            | False               | `bool`                                                      | Disable logging statistics.                                                     |
-| `QUANTIZATION`                 | None                | ['awq', 'squeezellm', 'gptq', 'bitsandbytes']               | Method used to quantize the weights.                                            |
-| `ROPE_SCALING`                 | None                | `dict`                                                      | RoPE scaling configuration in JSON format.                                      |
-| `ROPE_THETA`                   | None                | `float`                                                     | RoPE theta. Use with rope_scaling.                                              |
-| `TOKENIZER_POOL_SIZE`          | 0                   | `int`                                                       | Size of tokenizer pool to use for asynchronous tokenization.                    |
-| `TOKENIZER_POOL_TYPE`          | 'ray'               | `str`                                                       | Type of tokenizer pool to use for asynchronous tokenization.                    |
-| `TOKENIZER_POOL_EXTRA_CONFIG`  | None                | `dict`                                                      | Extra config for tokenizer pool.                                                |
+`src/args_builder.py` translates environment variables into `vllm serve` CLI flags:
 
-## LoRA (Low-Rank Adaptation) Settings
+1. **Generic mapping** — any env var whose name is the UPPERCASED form of a `vllm serve`
+   flag is converted automatically:
 
-| Variable                    | Default | Type                                       | Description                                                                                               |
-| --------------------------- | ------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| `ENABLE_LORA`               | False   | `bool`                                     | If True, enable handling of LoRA adapters.                                                                |
-| `MAX_LORAS`                 | 1       | `int`                                      | Max number of LoRAs in a single batch.                                                                    |
-| `MAX_LORA_RANK`             | 16      | `int`                                      | Max LoRA rank.                                                                                            |
-| `LORA_EXTRA_VOCAB_SIZE`     | 256     | `int`                                      | Maximum size of extra vocabulary for LoRA adapters.                                                       |
-| `LORA_DTYPE`                | 'auto'  | ['auto', 'float16', 'bfloat16', 'float32'] | Data type for LoRA.                                                                                       |
-| `LONG_LORA_SCALING_FACTORS` | None    | `tuple`                                    | Specify multiple scaling factors for LoRA adapters.                                                       |
-| `MAX_CPU_LORAS`             | None    | `int`                                      | Maximum number of LoRAs to store in CPU memory.                                                           |
-| `FULLY_SHARDED_LORAS`       | False   | `bool`                                     | Enable fully sharded LoRA layers.                                                                         |
-| `LORA_MODULES`              | `[]`    | `list[dict]`                               | Add lora adapters from Hugging Face `[{"name": "xx", "path": "xxx/xxxx", "base_model_name": "xxx/xxxx"}]` |
+   | Environment Variable     | CLI Flag                   | Example Value                              |
+   | ------------------------ | -------------------------- | ------------------------------------------ |
+   | `MAX_MODEL_LEN`          | `--max-model-len`          | `4096`                                     |
+   | `TENSOR_PARALLEL_SIZE`   | `--tensor-parallel-size`   | `2`                                        |
+   | `GPU_MEMORY_UTILIZATION` | `--gpu-memory-utilization` | `0.9`                                      |
+   | `DTYPE`                  | `--dtype`                  | `auto`, `half`, `bfloat16`, ...            |
+   | `QUANTIZATION`           | `--quantization`           | `awq`, `gptq`, `fp8`, ...                  |
+   | `KV_CACHE_DTYPE`         | `--kv-cache-dtype`         | `auto`, `fp8`                              |
+   | `ENFORCE_EAGER`          | `--enforce-eager`          | `true` / `false`                           |
+   | `ENABLE_PREFIX_CACHING`  | `--enable-prefix-caching`  | `true` / `false`                           |
+   | `ENABLE_LORA`            | `--enable-lora`            | `true` / `false`                           |
+   | `MAX_LORAS`              | `--max-loras`              | `2`                                        |
+   | `SPECULATIVE_CONFIG`     | `--speculative-config`     | JSON string                                |
+   | `TOOL_CALL_PARSER`       | `--tool-call-parser`       | `hermes`, `llama3_json`, ...               |
+   | `ENABLE_AUTO_TOOL_CHOICE`| `--enable-auto-tool-choice`| `true` / `false`                          |
+   | `REASONING_PARSER`       | `--reasoning-parser`       | `deepseek_r1`, ...                         |
+   | `MAX_NUM_SEQS`           | `--max-num-seqs`           | `256`                                      |
+   | `MAX_NUM_BATCHED_TOKENS` | `--max-num-batched-tokens` | `8192`                                     |
+   | `TRUST_REMOTE_CODE`      | `--trust-remote-code`      | `true` / `false`                           |
 
-## Speculative Decoding Settings
+   Values are passed verbatim to vLLM — strings, numbers, and JSON blobs like
+   `SPECULATIVE_CONFIG='{"model":"org/draft","num_speculative_tokens":3}'` all work.
+   Boolean variables keep `true`/`false` env syntax, but the worker emits vLLM's
+   pair forms (`TRUST_REMOTE_CODE=false` becomes `--no-trust-remote-code`) —
+   current vLLM rejects `--flag false` as an unrecognized argument.
 
-| Variable                                         | Default             | Type/Choices                                        | Description                                                                               |
-| ------------------------------------------------ | ------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `SCHEDULER_DELAY_FACTOR`                         | 0.0                 | `float`                                             | Apply a delay before scheduling next prompt.                                              |
-| `ENABLE_CHUNKED_PREFILL`                         | False               | `bool`                                              | Enable chunked prefill requests.                                                          |
-| `SPECULATIVE_MODEL`                              | None                | `str`                                               | The name of the draft model to be used in speculative decoding.                           |
-| `NUM_SPECULATIVE_TOKENS`                         | None                | `int`                                               | The number of speculative tokens to sample from the draft model.                          |
-| `SPECULATIVE_DRAFT_TENSOR_PARALLEL_SIZE`         | None                | `int`                                               | Number of tensor parallel replicas for the draft model.                                   |
-| `SPECULATIVE_MAX_MODEL_LEN`                      | None                | `int`                                               | The maximum sequence length supported by the draft model.                                 |
-| `SPECULATIVE_DISABLE_BY_BATCH_SIZE`              | None                | `int`                                               | Disable speculative decoding if the number of enqueue requests is larger than this value. |
-| `NGRAM_PROMPT_LOOKUP_MAX`                        | None                | `int`                                               | Max size of window for ngram prompt lookup in speculative decoding.                       |
-| `NGRAM_PROMPT_LOOKUP_MIN`                        | None                | `int`                                               | Min size of window for ngram prompt lookup in speculative decoding.                       |
-| `SPEC_DECODING_ACCEPTANCE_METHOD`                | 'rejection_sampler' | ['rejection_sampler', 'typical_acceptance_sampler'] | Specify the acceptance method for draft token verification in speculative decoding.       |
-| `TYPICAL_ACCEPTANCE_SAMPLER_POSTERIOR_THRESHOLD` | None                | `float`                                             | Set the lower bound threshold for the posterior probability of a token to be accepted.    |
-| `TYPICAL_ACCEPTANCE_SAMPLER_POSTERIOR_ALPHA`     | None                | `float`                                             | A scaling factor for the entropy-based threshold for token acceptance.                    |
+2. **Aliases** — historical worker env names that don't match a CLI flag:
 
-## System Performance Settings
+   | Env Variable                        | Maps To              |
+   | ----------------------------------- | -------------------- |
+   | `MODEL_NAME`                        | `--model`            |
+   | `MODEL_REVISION`                    | `--revision`         |
+   | `TOKENIZER_NAME`                    | `--tokenizer`        |
+   | `OPENAI_SERVED_MODEL_NAME_OVERRIDE` | `--served-model-name`|
+   | `CUSTOM_CHAT_TEMPLATE`              | `--chat-template`    |
+   | `VLLM_CONFIG_FILE`                  | `--config`           |
 
-| Variable                       | Default | Type/Choices    | Description                                                                                                                         |
-| ------------------------------ | ------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `GPU_MEMORY_UTILIZATION`       | `0.95`  | `float`         | Sets GPU VRAM utilization.                                                                                                          |
-| `MAX_PARALLEL_LOADING_WORKERS` | `None`  | `int`           | Load model sequentially in multiple batches, to avoid RAM OOM when using tensor parallel and large models.                          |
-| `BLOCK_SIZE`                   | `16`    | `8`, `16`, `32` | Token block size for contiguous chunks of tokens.                                                                                   |
-| `SWAP_SPACE`                   | `4`     | `int`           | CPU swap space size (GiB) per GPU.                                                                                                  |
-| `ENFORCE_EAGER`                | False   | `bool`          | Always use eager-mode PyTorch. If False(`0`), will use eager mode and CUDA graph in hybrid for maximal performance and flexibility. |
-| `MAX_SEQ_LEN_TO_CAPTURE`       | `8192`  | `int`           | Maximum context length covered by CUDA graphs. When a sequence has context length larger than this, we fall back to eager mode.     |
-| `DISABLE_CUSTOM_ALL_REDUCE`    | `0`     | `int`           | Enables or disables custom all reduce.                                                                                              |
-| `ENABLE_EXPERT_PARALLEL`       | `False` | `bool`           |  Enable Expert Parallel for MoE models  |
+3. **`VLLM_EXTRA_ARGS`** — raw passthrough appended last to the command line (and
+   therefore able to override anything above). Use it for flags newer than the
+   worker's allowlist:
 
-## Tokenizer Settings
+   ```bash
+   VLLM_EXTRA_ARGS="--override-generation-config '{\"max_new_tokens\": 512}' --uvicorn-log-level warning"
+   ```
 
-| Variable               | Default | Type/Choices                        | Description                                                                                       |
-| ---------------------- | ------- | ----------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `TOKENIZER_NAME`       | `None`  | `str`                               | Tokenizer repository to use a different tokenizer than the model's default.                       |
-| `TOKENIZER_REVISION`   | `None`  | `str`                               | Tokenizer revision to load.                                                                       |
-| `CUSTOM_CHAT_TEMPLATE` | `None`  | `str` of single-line jinja template | Custom chat jinja template. [More Info](https://huggingface.co/docs/transformers/chat_templating) |
+The full allowlist lives in `src/args_builder.py` (`VALUE_FLAGS`, `PAIRED_BOOL_FLAGS`,
+`BOOL_FLAGS`). `REMOVED_FLAGS` there lists env vars for flags vLLM has deleted upstream —
+setting one logs a startup warning and emits nothing.
 
-## Streaming & Batch Settings
+## Wrapper-level environment variables
 
-The way this works is that the first request will have a batch size of `DEFAULT_MIN_BATCH_SIZE`, and each subsequent request will have a batch size of `previous_batch_size * DEFAULT_BATCH_SIZE_GROWTH_FACTOR`. This will continue until the batch size reaches `DEFAULT_BATCH_SIZE`. E.g. for the default values, the batch sizes will be `1, 3, 9, 27, 50, 50, 50, ...`. You can also specify this per request, with inputs `max_batch_size`, `min_batch_size`, and `batch_size_growth_factor`. This has nothing to do with vLLM's internal batching, but rather the number of tokens sent in each HTTP request from the worker.
+These are consumed by the wrapper itself, not passed to vLLM:
 
-| Variable                           | Default | Type/Choices | Description                                                                                               |
-| ---------------------------------- | ------- | ------------ | --------------------------------------------------------------------------------------------------------- |
-| `DEFAULT_BATCH_SIZE`               | `50`    | `int`        | Default and Maximum batch size for token streaming to reduce HTTP calls.                                  |
-| `DEFAULT_MIN_BATCH_SIZE`           | `1`     | `int`        | Batch size for the first request, which will be multiplied by the growth factor every subsequent request. |
-| `DEFAULT_BATCH_SIZE_GROWTH_FACTOR` | `3`     | `float`      | Growth factor for dynamic batch size.                                                                     |
+| Variable              | Default | Description                                                            |
+| --------------------- | ------- | ---------------------------------------------------------------------- |
+| `MODEL_NAME`          | —       | Required. HF repo id or local path of the model.                        |
+| `HF_TOKEN`            | —       | Hugging Face token for gated/private models. Passed to vLLM via the environment, never as `--hf-token`. |
+| `BASE_PATH`           | `/runpod-volume` | Build arg, not read at runtime: the image derives `HF_HOME` and `VLLM_CACHE_ROOT` (`$BASE_PATH/vllm-cache`) from it at build time, so both caches persist on a network volume. Setting it on an endpoint moves neither; set `HF_HUB_CACHE` (model downloads) and `VLLM_CACHE_ROOT` (compile cache) directly. |
+| `MAX_CONCURRENCY`     | `30`    | Max concurrent jobs per worker (Runpod concurrency modifier). vLLM queues internally beyond this. |
+| `VLLM_PORT`           | `8000`  | Loopback port the internal `vllm serve` binds to.                       |
+| `VLLM_STARTUP_TIMEOUT`| `1800`  | Seconds to wait for vLLM `/health` before failing the worker.           |
+| `REQUEST_TIMEOUT`     | `3600`  | Per-request timeout to the vLLM server, in seconds.                     |
+| `VLLM_EXTRA_ARGS`     | —       | Raw extra CLI args (see above).                                         |
+| `VLLM_CONFIG_FILE`    | —       | Path to a `vllm serve` YAML config file (`--config`).                   |
 
-## OpenAI Compatibility Settings
+`MAX_NUM_SEQS` has no worker-level default — without it, vLLM's own default applies —
+but Runpod Hub endpoints default it to 32. If you raise `MAX_CONCURRENCY` above 32
+and want that much vLLM parallelism per worker, raise `MAX_NUM_SEQS` to match;
+an explicitly set `MAX_NUM_SEQS` overrides this default.
 
-| Variable                            | Default     | Type/Choices     | Description                                                                                                                                                                                                       |
-| ----------------------------------- | ----------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RAW_OPENAI_OUTPUT`                 | `1`         | boolean as `int` | Enables raw OpenAI SSE format string output when streaming. **Required** to be enabled (which it is by default) for OpenAI compatibility.                                                                         |
-| `OPENAI_SERVED_MODEL_NAME_OVERRIDE` | `None`      | `str`            | Overrides the name of the served model from model repo/path to specified name, which you will then be able to use the value for the `model` parameter when making OpenAI requests                                 |
-| `OPENAI_RESPONSE_ROLE`              | `assistant` | `str`            | Role of the LLM's Response in OpenAI Chat Completions.                                                                                                                                                            |
-| `ENABLE_AUTO_TOOL_CHOICE`           | `false`     | `bool`           | Enables automatic tool selection for supported models. Set to `true` to activate.                                                                                                                                 |
-| `TOOL_CALL_PARSER`                  | `None`      | `str`            | Specifies the parser for tool calls. Options: `mistral`, `hermes`, `llama3_json`, `llama4_json`, `llama4_pythonic`, `granite`, `granite-20b-fc`, `deepseek_v3`, `internlm`, `jamba`, `phi4_mini_json`, `pythonic` |
-| `REASONING_PARSER`                  | `None`      | `str`            | Parser for reasoning-capable models (enables reasoning mode). Examples: `deepseek_r1`, `qwen3`, `granite`, `hunyuan_a13b`. Leave unset to disable.                                                                |
+vLLM-native env vars (e.g. `VLLM_USE_DEEP_GEMM`, `PYTORCH_ALLOC_CONF`) are **not**
+converted to flags — they reach the `vllm serve` subprocess directly through the
+environment, exactly as upstream supports them. This worker's Dockerfile sets one
+of them: `VLLM_CACHE_ROOT=$BASE_PATH/vllm-cache`, so the torch.compile cache survives
+cold starts on a network volume. If that folder isn't writable or the volume has less
+than 1 GiB free, the worker compiles into vLLM's default root (in the container) for
+that start instead, and if the volume still runs out during the start, it relaunches
+once that way (see `src/compile_cache.py` and `src/main.py`). vLLM never prunes the
+cache: each vLLM version, model config and GPU type adds an entry.
+`$BASE_PATH/vllm-cache` is safe to delete whenever no worker is starting (e.g. with the
+endpoint scaled to zero); vLLM rebuilds it. Set `VLLM_CACHE_ROOT=/root/.cache/vllm` to
+keep the cache in the container.
 
-## Serverless & Concurrency Settings
+Set `VLLM_ENABLE_STARTUP_PLAN=1` on the endpoint (`1` or `0` only; `true` fails the start)
+and vLLM also saves the KV-cache memory budget it measured under
+`$VLLM_CACHE_ROOT/startup_plan/`, keyed by the vLLM version, the model, cache, parallel and
+compilation config, the GPU name, total memory and compute capability, the torch/CUDA build
+and the rank. A later cold start with the same key and at least as much free GPU memory
+reuses the budget and skips the memory measurement and the CUDA-graph memory estimate;
+any mismatch, less free memory, or an explicit `KV_CACHE_MEMORY_BYTES` means it measures as
+before, with nothing to clean up. Plans follow `VLLM_CACHE_ROOT`, including the fallback
+above (an existing plan on the volume is not copied). Off by default: vLLM's key does not
+yet include `gpu_memory_utilization` (vllm-project/vllm#60143), so after changing
+`GPU_MEMORY_UTILIZATION` delete `$VLLM_CACHE_ROOT/startup_plan/` while no worker is
+starting, or unset the variable, or the old budget is reused.
 
-| Variable               | Default | Type/Choices | Description                                                                                                                                                                |
-| ---------------------- | ------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MAX_CONCURRENCY`      | `30`    | `int`        | Max concurrent requests per worker. vLLM has an internal queue, so you don't have to worry about limiting by VRAM, this is for improving scaling/load balancing efficiency |
-| `DISABLE_LOG_STATS`    | False   | `bool`       | Enables or disables vLLM stats logging.                                                                                                                                    |
-| `DISABLE_LOG_REQUESTS` | False   | `bool`       | Enables or disables vLLM request logging.                                                                                                                                  |
+## Speculative decoding
 
-## Advanced Settings
+Pass a full JSON config, which vLLM parses natively:
 
-| Variable                    | Default | Type    | Description                                                                                                                                            |
-| --------------------------- | ------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `MODEL_LOADER_EXTRA_CONFIG` | None    | `dict`  | Extra config for model loader.                                                                                                                         |
-| `PREEMPTION_MODE`           | None    | `str`   | If 'recompute', the engine performs preemption-aware recomputation. If 'save', the engine saves activations into the CPU memory as preemption happens. |
-| `PREEMPTION_CHECK_PERIOD`   | 1.0     | `float` | How frequently the engine checks if a preemption happens.                                                                                              |
-| `PREEMPTION_CPU_CAPACITY`   | 2       | `float` | The percentage of CPU memory used for the saved activations.                                                                                           |
-| `DISABLE_LOGGING_REQUEST`   | False   | `bool`  | Disable logging requests.                                                                                                                              |
-| `MAX_LOG_LEN`               | None    | `int`   | Max number of prompt characters or prompt ID numbers being printed in log.                                                                             |
+```bash
+SPECULATIVE_CONFIG='{"model":"RedHatAI/Qwen3-8B-speculator.eagle3","method":"eagle3","num_speculative_tokens":3}'
+```
 
-## Docker Build Arguments
+(The previous per-field env vars `SPECULATIVE_METHOD`, `SPECULATIVE_MODEL`,
+`NUM_SPECULATIVE_TOKENS`, `NGRAM_PROMPT_LOOKUP_MIN/MAX` are no longer assembled by the
+worker — use the JSON form.)
 
-These variables are used when building custom Docker images with models baked in:
+## LoRA
 
-| Variable              | Default          | Type  | Description                                       |
-| --------------------- | ---------------- | ----- | ------------------------------------------------- |
-| `BASE_PATH`           | `/runpod-volume` | `str` | Storage directory for huggingface cache and model |
-| `WORKER_CUDA_VERSION` | `12.1.0`         | `str` | CUDA version for the worker image                 |
+```bash
+ENABLE_LORA=true
+MAX_LORAS=2
+LORA_MODULES='[{"name":"my-adapter","path":"org/adapter-repo"}]'
+```
 
-## Deprecated Variables
+`LORA_MODULES` is passed to `--lora-modules` verbatim; vLLM loads the adapters.
 
-⚠️ **The following variables are deprecated and will be removed in future versions:**
+## Docker build arguments
 
-| Old Variable                 | New Variable             | Note                  |
-| ---------------------------- | ------------------------ | --------------------- |
-| `MAX_CONTEXT_LEN_TO_CAPTURE` | `MAX_SEQ_LEN_TO_CAPTURE` | Use new variable name |
-| `kv_cache_dtype=fp8_e5m2`    | `kv_cache_dtype=fp8`     | Simplified fp8 format |
+| ARG                 | Default          | Description                                                     |
+| ------------------- | ---------------- | --------------------------------------------------------------- |
+| `VLLM_VERSION`      | `v0.23.0`        | Tag of the official `vllm/vllm-openai` base image.              |
+| `MODEL_NAME`        | —                | If set, the model is baked into the image at build time.        |
+| `MODEL_REVISION`    | `main`           | Model revision for the baked model.                             |
+| `TOKENIZER_NAME`    | same as model    | Optional separate tokenizer repo.                               |
+| `TOKENIZER_REVISION`| model revision   | Tokenizer revision.                                             |
+| `QUANTIZATION`      | —                | Recorded for baked models.                                      |
+| `BASE_PATH`         | `/runpod-volume` | HF cache and vLLM compile cache (`VLLM_CACHE_ROOT`) location baked into the image env. |
+
+The build secret `HF_TOKEN` (`--secret id=HF_TOKEN`) is used during the bake step for
+gated models and never lands in the image.
+
+## Removed/deprecated knobs
+
+The worker no longer intercepts these; either vLLM handles them natively or the feature
+is gone:
+
+- `DEFAULT_BATCH_SIZE`, `DEFAULT_MIN_BATCH_SIZE`, `DEFAULT_BATCH_SIZE_GROWTH_FACTOR`,
+  per-request `max_batch_size`/`min_batch_size`/`batch_size_growth_factor`, and
+  `RAW_OPENAI_OUTPUT` — client-side output batching is gone; streaming now proxies
+  vLLM's SSE chunks directly (Runpod aggregate streaming is still used).
+- `SPECULATIVE_METHOD` et al. — use `SPECULATIVE_CONFIG` JSON.
+- `VLLM_API_KEY` — no longer wired to `--api-key`; Runpod authenticates callers at
+  the platform and the internal vLLM server binds to loopback only, so the env var
+  has no effect.
+- `TRANSFORMERS_VERSION` runtime reinstall — the `transformers` version is pinned by
+  the base image; build with a different `VLLM_VERSION` instead.
+- `MAX_CONTEXT_LEN_TO_CAPTURE` and `VLLM_ATTENTION_BACKEND` — gone upstream; use
+  `ATTENTION_BACKEND`. `DISABLE_LOG_REQUESTS=true` emits `--disable-log-requests`
+  (restored upstream in v0.33.0 as a bool pair; `ENABLE_LOG_REQUESTS=false` still
+  works via `--no-enable-log-requests`). `CUDA_GRAPH_SIZES`
+  moved into `COMPILATION_CONFIG` as `cudagraph_capture_sizes`. Removals like
+  `SWAP_SPACE`, `ROPE_SCALING`/`ROPE_THETA`, `NUM_LOOKAHEAD_SLOTS`, and
+  `GUIDED_DECODING_*` are in `REMOVED_FLAGS`: setting them logs a warning and they
+  are ignored instead of crashing the worker at startup.
